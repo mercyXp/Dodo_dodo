@@ -1,6 +1,6 @@
 import { type ChangeEvent, useRef } from 'react';
-import { TEMPO_CONFIGS } from '../../shared/levels';
-import type { GameSettings, TempoId } from '../../shared/types';
+import { PLAYBACK_SPEEDS, TEMPO_CONFIGS } from '../../shared/levels';
+import type { GameSettings, PlaybackSpeed, TempoId } from '../../shared/types';
 import { dodoAudio } from '../audio/dodoAudio';
 
 type SettingsModalProps = {
@@ -31,6 +31,10 @@ export const SettingsModal = ({
   const handleTempoSelect = (tempo: TempoId) => {
     if (!canChangeTempo) return;
     onUpdateSettings({ ...settings, tempo });
+  };
+
+  const handleSpeedSelect = (playbackSpeed: PlaybackSpeed) => {
+    onUpdateSettings({ ...settings, playbackSpeed });
   };
 
   const handleCustomAudioChange = async (
@@ -72,15 +76,15 @@ export const SettingsModal = ({
           </button>
         </div>
 
-        {/* Dodo Speed */}
-        <div className="mb-4">
+        {/* Dodo Tempo Mode */}
+        <div className="mb-3">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[11px] font-black uppercase tracking-wider text-purple-700">
               Dodo Speed
             </span>
             {!canChangeTempo ? (
               <span className="text-[10px] font-bold text-slate-500">
-                Locked during run
+                Tempo locked during run
               </span>
             ) : null}
           </div>
@@ -96,7 +100,7 @@ export const SettingsModal = ({
                   type="button"
                   disabled={!canChangeTempo}
                   onClick={() => handleTempoSelect(tempoId)}
-                  className={`rounded-2xl py-2.5 px-2 flex flex-col items-center border-2 transition-all ${
+                  className={`rounded-2xl py-2 px-2 flex flex-col items-center border-2 transition-all ${
                     active
                       ? 'bg-amber-300 border-amber-500 text-slate-950 shadow-sm'
                       : 'bg-purple-100/70 border-purple-200 text-purple-950'
@@ -106,7 +110,7 @@ export const SettingsModal = ({
                       : 'opacity-70 cursor-not-allowed'
                   }`}
                 >
-                  <span className="text-lg leading-none mb-1">{icon}</span>
+                  <span className="text-base leading-none mb-0.5">{icon}</span>
                   <span className="text-xs font-black">{cfg.label}</span>
                   <span className="text-[10px] font-bold text-slate-600">
                     ({cfg.subtitle})
@@ -117,8 +121,39 @@ export const SettingsModal = ({
           </div>
         </div>
 
+        {/* Playback Speed (0.75x - 2x) */}
+        <div className="mb-3.5">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-purple-700">
+              Playback Speed
+            </span>
+            <span className="text-[10px] font-bold text-purple-600">
+              Syncs rhythm &amp; voice
+            </span>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {PLAYBACK_SPEEDS.map((speed) => {
+              const active = settings.playbackSpeed === speed;
+              return (
+                <button
+                  key={speed}
+                  type="button"
+                  onClick={() => handleSpeedSelect(speed)}
+                  className={`py-1.5 rounded-xl text-xs font-black border-2 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-purple-700 border-purple-900 text-white'
+                      : 'bg-purple-100/70 border-purple-200 text-purple-950 hover:bg-purple-200/70'
+                  }`}
+                >
+                  {speed}x
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Audio Toggles & Volume */}
-        <div className="space-y-2.5 bg-purple-50 rounded-2xl p-3 border border-purple-200 mb-3.5">
+        <div className="space-y-2 bg-purple-50 rounded-2xl p-3 border border-purple-200 mb-3">
           <label className="flex items-center justify-between cursor-pointer">
             <span className="text-sm font-extrabold text-purple-950">
               🔊 Sound Effects
@@ -153,6 +188,23 @@ export const SettingsModal = ({
             />
           </label>
 
+          <label className="flex items-center justify-between cursor-pointer">
+            <span className="text-sm font-extrabold text-purple-950">
+              🗣️ Spoken Numbers (1–100)
+            </span>
+            <input
+              type="checkbox"
+              checked={settings.spokenNumbersEnabled}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  spokenNumbersEnabled: e.target.checked,
+                })
+              }
+              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+            />
+          </label>
+
           <div className="pt-1">
             <div className="flex items-center justify-between text-xs font-bold text-purple-900 mb-1">
               <span>Volume</span>
@@ -177,7 +229,12 @@ export const SettingsModal = ({
           <div className="flex items-center justify-between gap-2 pt-1">
             <button
               type="button"
-              onClick={() => dodoAudio.previewBeatOnce(settings.tempo)}
+              onClick={() =>
+                dodoAudio.previewBeatOnce(
+                  settings.tempo,
+                  settings.playbackSpeed
+                )
+              }
               className="text-xs font-black px-3 py-1.5 rounded-full bg-purple-200 text-purple-950 cursor-pointer hover:bg-purple-300"
             >
               ▶ Test Beat
@@ -200,14 +257,14 @@ export const SettingsModal = ({
         </div>
 
         {/* Custom Dodo Beat Recording Integration */}
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4">
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-xs font-black text-amber-950">
-                Custom Dodo Beat Audio
+                Custom Rhythm Audio
               </div>
               <div className="text-[11px] font-semibold text-amber-800 truncate max-w-[170px]">
-                {settings.customAudioName ?? 'Using built-in Dodo rhythm'}
+                {settings.customAudioName ?? 'Auto: dodo_rythm.mp3 / built-in'}
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -241,7 +298,8 @@ export const SettingsModal = ({
             </div>
           </div>
           <p className="text-[10px] font-semibold text-amber-800/80 mt-1.5">
-            Drop your own recording at <code className="font-mono">public/audio/dodo-beat.mp3</code> or pick a local file above.
+            Save pure Dodo rhythm at{' '}
+            <code className="font-mono">public/audio/dodo_rythm.mp3</code> to loop continuously up to 100.
           </p>
         </div>
 
@@ -250,7 +308,7 @@ export const SettingsModal = ({
           <button
             type="button"
             onClick={onOpenHowToPlay}
-            className="w-full py-2.5 rounded-full bg-purple-100 text-purple-950 font-extrabold text-sm cursor-pointer hover:bg-purple-200"
+            className="w-full py-2 rounded-full bg-purple-100 text-purple-950 font-extrabold text-sm cursor-pointer hover:bg-purple-200"
           >
             ? How to Play
           </button>

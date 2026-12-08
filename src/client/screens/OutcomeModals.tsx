@@ -33,7 +33,9 @@ export const FailureOverlay = ({
   const reasonText =
     failureReason === 'wrong_number'
       ? `Wrong number! You tapped ${failedTappedNumber ?? '?'}.`
-      : 'Missed the beat! Time ran out.';
+      : failureReason === 'early_number_tap'
+        ? `Tap the DODO button 4 times before tapping #${failedTappedNumber ?? '?'}!`
+        : 'Missed the beat! Time ran out.';
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">

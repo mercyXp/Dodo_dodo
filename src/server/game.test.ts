@@ -12,11 +12,19 @@ import {
   restartGameFromOne,
   resumeGame,
   selectTile,
+  setPlaybackSpeed,
   setTempoBeforeStart,
-  startCountIn,
+  startGame,
+  tapDodoButton,
   tickGameEngine,
 } from '../shared/engine.ts';
-import { LEVELS, TOTAL_LEVELS, getLevelDefinition } from '../shared/levels.ts';
+import {
+  LEVELS,
+  PLAYBACK_SPEEDS,
+  TOTAL_LEVELS,
+  getEffectiveBeatWindowMs,
+  getLevelDefinition,
+} from '../shared/levels.ts';
 import {
   compareLeaderboardEntries,
   comparePassAndPlayResults,
@@ -25,6 +33,19 @@ import {
   validateDailySubmission,
 } from '../shared/scoring.ts';
 import type { LeaderboardEntry } from '../shared/types.ts';
+
+const tapDodoFourTimes = (
+  state: ReturnType<typeof createInitialGameState>,
+  startNowMs: number
+) => {
+  let next = state;
+  let now = startNowMs;
+  for (let i = 0; i < 4; i += 1) {
+    next = tapDodoButton(next, now);
+    now += 150;
+  }
+  return { state: next, now };
+};
 
 void describe('Level System', () => {
   void it('defines all 19 levels incrementing by 5 after level 1', () => {
@@ -37,6 +58,18 @@ void describe('Level System', () => {
     for (let level = 1; level <= 19; level += 1) {
       assert.equal(getLevelDefinition(level).maxNumber, 5 + level * 5);
     }
+  });
+
+  void it('supports playback speeds 0.75x, 1x, 1.25x, 1.5x, and 2x', () => {
+    assert.deepEqual([...PLAYBACK_SPEEDS], [0.75, 1, 1.25, 1.5, 2]);
+    assert.equal(
+      getEffectiveBeatWindowMs('slow', 0.75) > getEffectiveBeatWindowMs('slow', 1),
+      true
+    );
+    assert.equal(
+      getEffectiveBeatWindowMs('slow', 2) < getEffectiveBeatWindowMs('slow', 1),
+      true
+    );
   });
 });
 
@@ -118,26 +151,53 @@ void describe('Daily Challenge Determinism', () => {
 });
 
 void describe('Game Engine State Machine', () => {
-  void it('starts in READY, allows tempo change, counts in, and completes level 1', () => {
+  void it('progresses smoothly from 1 to 100 on level 19 without resetting at 20', () => {
+    let state = createInitialGameState(19, 'slow', 1.25);
+    state = startGame(state, 1000);
+    let now = 1100;
+
+    for (let n = 1; n <= 100; n += 1) {
+      assert.equal(state.targetNumber, n);
+      const stepped = tapDodoFourTimes(state, now);
+      state = stepped.state;
+      now = stepped.now;
+      if (n === 21) {
+        // Changing playback speed mid-run preserves counting progress
+        state = setPlaybackSpeed(state, 1.5);
+        assert.equal(state.targetNumber, 21);
+        assert.equal(state.completedNumbers.length, 20);
+      }
+      state = selectTile(state, n, now);
+      now += 150;
+    }
+
+    assert.equal(state.phase, 'COMPLETED');
+    assert.equal(state.completedNumbers.length, 100);
+    assert.equal(state.playbackSpeed, 1.5);
+  });
+
+  void it('starts in READY, switches to PLAYING on START, requires 4 DODO taps per number, and completes level 1', () => {
     let state = createInitialGameState(1, 'slow');
     assert.equal(state.phase, 'READY');
     state = setTempoBeforeStart(state, 'fast');
     assert.equal(state.tempo, 'fast');
 
-    state = startCountIn(state, 1000);
-    assert.equal(state.phase, 'COUNTING');
-
-    state = tickGameEngine(state, 1400);
-    assert.equal(state.phase, 'COUNTING');
-
-    state = tickGameEngine(state, 1700);
+    state = startGame(state, 1000);
     assert.equal(state.phase, 'PLAYING');
     assert.equal(state.targetNumber, 1);
+    assert.equal(state.dodoTaps, 0);
 
-    let now = 1900;
+    let now = 1150;
     for (let n = 1; n <= 10; n += 1) {
+      const stepped = tapDodoFourTimes(state, now);
+      state = stepped.state;
+      now = stepped.now;
+      assert.equal(state.dodoTaps, 4);
       state = selectTile(state, n, now);
-      now += 250;
+      now += 200;
+      if (n < 10) {
+        assert.equal(state.dodoTaps, 0);
+      }
     }
 
     assert.equal(state.phase, 'COMPLETED');
@@ -146,15 +206,31 @@ void describe('Game Engine State Machine', () => {
     assert.equal(state.completedNumbers.length, 10);
   });
 
-  void it('fails immediately on wrong selection and restarts from 1', () => {
+  void it('fails if a number is tapped before 4 DODO taps', () => {
     let state = createInitialGameState(1, 'normal');
-    state = startCountIn(state, 0);
-    state = tickGameEngine(state, 1000);
-    state = selectTile(state, 1, 1200);
-    state = selectTile(state, 2, 1500);
+    state = startGame(state, 1000);
+    state = tapDodoButton(state, 1200);
+    state = tapDodoButton(state, 1400);
+    assert.equal(state.dodoTaps, 2);
+
+    state = selectTile(state, 1, 1600);
+    assert.equal(state.phase, 'FAILED');
+    assert.equal(state.failureReason, 'early_number_tap');
+    assert.equal(state.failedTappedNumber, 1);
+  });
+
+  void it('fails immediately on wrong selection after 4 DODO taps and restarts from 1', () => {
+    let state = createInitialGameState(1, 'normal');
+    state = startGame(state, 1000);
+
+    let res = tapDodoFourTimes(state, 1100);
+    state = selectTile(res.state, 1, res.now);
+    res = tapDodoFourTimes(state, res.now + 150);
+    state = selectTile(res.state, 2, res.now);
     assert.equal(state.targetNumber, 3);
 
-    state = selectTile(state, 7, 1700);
+    res = tapDodoFourTimes(state, res.now + 150);
+    state = selectTile(res.state, 7, res.now);
     assert.equal(state.phase, 'FAILED');
     assert.equal(state.failureReason, 'wrong_number');
     assert.equal(state.failedTappedNumber, 7);
@@ -163,14 +239,14 @@ void describe('Game Engine State Machine', () => {
     const restarted = restartGameFromOne(state);
     assert.equal(restarted.phase, 'READY');
     assert.equal(restarted.targetNumber, 1);
+    assert.equal(restarted.dodoTaps, 0);
     assert.equal(restarted.completedNumbers.length, 0);
     assert.equal(restarted.elapsedMs, 0);
   });
 
   void it('fails immediately when beat deadline expires', () => {
     let state = createInitialGameState(1, 'fast');
-    state = startCountIn(state, 0);
-    state = tickGameEngine(state, 700);
+    state = startGame(state, 700);
     assert.equal(state.phase, 'PLAYING');
 
     state = tickGameEngine(state, 2250);
@@ -178,20 +254,26 @@ void describe('Game Engine State Machine', () => {
     assert.equal(state.failureReason, 'missed_beat');
   });
 
-  void it('pauses and resumes without advancing elapsed time while paused', () => {
-    let state = createInitialGameState(1, 'slow');
-    state = startCountIn(state, 0);
-    state = tickGameEngine(state, 1200);
-    state = selectTile(state, 1, 1600);
-    state = pauseGame(state, 2000);
-    assert.equal(state.phase, 'PAUSED');
-    assert.equal(state.elapsedMs, 800);
+  void it('pauses, updates playback speed without resetting progress, and resumes cleanly', () => {
+    let state = createInitialGameState(1, 'slow', 1);
+    state = startGame(state, 1000);
+    const res = tapDodoFourTimes(state, 1100);
+    state = selectTile(res.state, 1, res.now);
+    const elapsedBeforePause = state.elapsedMs;
 
-    state = resumeGame(state, 12000, 'normal');
+    state = pauseGame(state, 3000);
+    assert.equal(state.phase, 'PAUSED');
+
+    state = resumeGame(state, 13000, 'normal', 1.5);
     assert.equal(state.phase, 'PLAYING');
     assert.equal(state.tempo, 'normal');
-    state = selectTile(state, 2, 12500);
-    assert.equal(state.elapsedMs, 1300);
+    assert.equal(state.playbackSpeed, 1.5);
+    assert.equal(state.targetNumber, 2);
+    assert.equal(state.completedNumbers.length, 1);
+    assert.equal(state.elapsedMs >= elapsedBeforePause, true);
+    const nextRes = tapDodoFourTimes(state, 13200);
+    state = selectTile(nextRes.state, 2, nextRes.now);
+    assert.equal(state.elapsedMs < 5000, true);
   });
 });
 

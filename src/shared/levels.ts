@@ -1,4 +1,10 @@
-import type { GameSettings, LevelDefinition, TempoConfig, TempoId } from './types.ts';
+import type {
+  GameSettings,
+  LevelDefinition,
+  PlaybackSpeed,
+  TempoConfig,
+  TempoId,
+} from './types.ts';
 
 const LEVEL_NAMES = [
   'First Chirp',
@@ -86,15 +92,37 @@ export const TEMPO_CONFIGS: Record<TempoId, TempoConfig> = {
   },
 };
 
+export const PLAYBACK_SPEEDS: readonly PlaybackSpeed[] = [
+  0.75, 1, 1.25, 1.5, 2,
+];
+
 export const getTempoConfig = (tempo: TempoId): TempoConfig => {
   return TEMPO_CONFIGS[tempo];
+};
+
+export const getEffectiveBeatWindowMs = (
+  tempo: TempoId,
+  playbackSpeed: PlaybackSpeed = 1
+): number => {
+  const base = TEMPO_CONFIGS[tempo].beatWindowMs;
+  return Math.max(650, Math.round(base / playbackSpeed));
+};
+
+export const getEffectiveSubBeatMs = (
+  tempo: TempoId,
+  playbackSpeed: PlaybackSpeed = 1
+): number => {
+  const base = TEMPO_CONFIGS[tempo].subBeatMs;
+  return Math.max(160, Math.round(base / playbackSpeed));
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
   soundEnabled: true,
   dodoBeatEnabled: true,
+  spokenNumbersEnabled: true,
   volume: 0.75,
   tempo: 'slow',
+  playbackSpeed: 1,
   reducedMotion: false,
   customAudioName: null,
 };

@@ -7,15 +7,18 @@ import {
   restartGameFromOne,
   resumeGame,
   selectTile,
+  setPlaybackSpeed,
   setTempoBeforeStart,
-  startCountIn,
+  startGame,
+  tapDodoButton,
   tickGameEngine,
   type GameEngineState,
 } from '../../shared/engine';
 import {
+  PLAYBACK_SPEEDS,
   TEMPO_CONFIGS,
+  getEffectiveBeatWindowMs,
   getLevelDefinition,
-  getTempoConfig,
 } from '../../shared/levels';
 import { createRandomSeed } from '../../shared/rng';
 import {
@@ -84,7 +87,7 @@ export const GameplayScreen = ({
     mode === 'daily' ? daily.seed : createRandomSeed()
   );
   const [engine, setEngine] = useState<GameEngineState>(() =>
-    createInitialGameState(level, settings.tempo)
+    createInitialGameState(level, settings.tempo, settings.playbackSpeed)
   );
   const [subBeatIndex, setSubBeatIndex] = useState(0);
   const [beatRemainingPct, setBeatRemainingPct] = useState(100);
@@ -121,6 +124,19 @@ export const GameplayScreen = ({
       dodoAudio.stopBeatLoop();
     };
   }, []);
+
+  const handleSettingsUpdate = useCallback(
+    (next: GameSettings) => {
+      onUpdateSettings(next);
+      if (next.playbackSpeed !== engine.playbackSpeed) {
+        setEngine((prev) => setPlaybackSpeed(prev, next.playbackSpeed));
+      }
+      if (engine.phase === 'READY' && next.tempo !== engine.tempo) {
+        setEngine((prev) => setTempoBeforeStart(prev, next.tempo));
+      }
+    },
+    [onUpdateSettings, engine.playbackSpeed, engine.phase, engine.tempo]
+  );
 
   const finalizeRun = useCallback(
     (finalEngine: GameEngineState) => {
@@ -181,9 +197,9 @@ export const GameplayScreen = ({
     ]
   );
 
-  // Game tick loop during COUNTING and PLAYING
+  // Game tick loop during PLAYING
   useEffect(() => {
-    if (engine.phase !== 'COUNTING' && engine.phase !== 'PLAYING') {
+    if (engine.phase !== 'PLAYING') {
       return;
     }
 
@@ -197,7 +213,10 @@ export const GameplayScreen = ({
           window.setTimeout(() => finalizeRun(next), 0);
         }
         if (next.beatDeadlineMs !== null && next.phase === 'PLAYING') {
-          const totalWindow = getTempoConfig(next.tempo).beatWindowMs;
+          const totalWindow = getEffectiveBeatWindowMs(
+            next.tempo,
+            next.playbackSpeed
+          );
           const remaining = Math.max(0, next.beatDeadlineMs - now);
           setBeatRemainingPct(
             Math.max(0, Math.min(100, (remaining / totalWindow) * 100))
@@ -218,13 +237,81 @@ export const GameplayScreen = ({
     setSubBeatIndex(0);
     const now = performance.now();
     setEngine((prev) => {
-      const synced = setTempoBeforeStart(prev, settings.tempo);
-      return startCountIn(synced, now);
+      const synced = setPlaybackSpeed(
+        setTempoBeforeStart(prev, settings.tempo),
+        settings.playbackSpeed
+      );
+      return startGame(synced, now);
     });
-    void dodoAudio.startBeatLoop(settings.tempo, (step) => {
-      setSubBeatIndex(step);
+    void dodoAudio.startBeatLoop(
+      settings.tempo,
+      (step) => {
+        setSubBeatIndex(step);
+      },
+      levelDef.maxNumber
+    );
+  }, [settings.tempo, settings.playbackSpeed, levelDef.maxNumber]);
+
+  const handleDodoTap = useCallback(() => {
+    const now = performance.now();
+    setEngine((prev) => {
+      const next = tapDodoButton(prev, now);
+      if (next.phase === 'FAILED') {
+        dodoAudio.stopBeatLoop();
+        dodoAudio.playMissedBeat();
+        window.setTimeout(() => finalizeRun(next), 0);
+      } else if (next.dodoTaps > prev.dodoTaps) {
+        dodoAudio.playDodoTap(next.dodoTaps);
+        if (next.dodoTaps === next.dodoTapsRequired) {
+          void dodoAudio.speakNumber(next.targetNumber);
+        }
+      }
+      return next;
     });
-  }, [settings.tempo]);
+  }, [finalizeRun]);
+
+  // Desktop/laptop shortcut: press Space (or D) to start or tap DODO 4 times,
+  // while using the mouse/trackpad to click the target number tile.
+  useEffect(() => {
+    if (engine.phase !== 'READY' && engine.phase !== 'PLAYING') {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.code === 'Space' ||
+        event.key === ' ' ||
+        event.key === 'd' ||
+        event.key === 'D'
+      ) {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (event.code === 'Space' || event.key === ' ') {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+        }
+        if (engine.phase === 'READY') {
+          handleStart();
+        } else if (engine.phase === 'PLAYING') {
+          handleDodoTap();
+        }
+      }
+    };
+
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space' || event.key === ' ') {
+        event.preventDefault();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [engine.phase, handleStart, handleDodoTap]);
 
   const handleSelectTile = useCallback(
     (value: number) => {
@@ -244,6 +331,7 @@ export const GameplayScreen = ({
           }
           window.setTimeout(() => finalizeRun(next), 0);
         } else if (next.targetNumber > prev.targetNumber) {
+          dodoAudio.stopSpokenNumber();
           dodoAudio.playCorrectTap(value);
         }
         return next;
@@ -259,10 +347,16 @@ export const GameplayScreen = ({
 
   const handleResume = () => {
     const now = performance.now();
-    setEngine((prev) => resumeGame(prev, now, settings.tempo));
-    void dodoAudio.startBeatLoop(settings.tempo, (step) => {
-      setSubBeatIndex(step);
-    });
+    setEngine((prev) =>
+      resumeGame(prev, now, settings.tempo, settings.playbackSpeed)
+    );
+    void dodoAudio.startBeatLoop(
+      settings.tempo,
+      (step) => {
+        setSubBeatIndex(step);
+      },
+      levelDef.maxNumber
+    );
   };
 
   const handleRestart = () => {
@@ -274,7 +368,13 @@ export const GameplayScreen = ({
     if (mode !== 'daily') {
       setBoardSeed(createRandomSeed());
     }
-    setEngine((prev) => restartGameFromOne({ ...prev, tempo: settings.tempo }));
+    setEngine((prev) =>
+      restartGameFromOne({
+        ...prev,
+        tempo: settings.tempo,
+        playbackSpeed: settings.playbackSpeed,
+      })
+    );
   };
 
   const handleStartPlayer2 = () => {
@@ -284,7 +384,9 @@ export const GameplayScreen = ({
     setBoardSeed(createRandomSeed());
     setBeatRemainingPct(100);
     setSubBeatIndex(0);
-    setEngine((prev) => restartGameFromOne({ ...prev, tempo: settings.tempo }));
+    setEngine(
+      createInitialGameState(level, settings.tempo, settings.playbackSpeed)
+    );
   };
 
   const handleRematch = () => {
@@ -296,7 +398,9 @@ export const GameplayScreen = ({
     setBoardSeed(createRandomSeed());
     setBeatRemainingPct(100);
     setSubBeatIndex(0);
-    setEngine((prev) => restartGameFromOne({ ...prev, tempo: settings.tempo }));
+    setEngine(
+      createInitialGameState(level, settings.tempo, settings.playbackSpeed)
+    );
   };
 
   const handleShareResult = async () => {
@@ -318,9 +422,19 @@ export const GameplayScreen = ({
   };
 
   const toggleMute = () => {
-    onUpdateSettings({
+    handleSettingsUpdate({
       ...settings,
       soundEnabled: !settings.soundEnabled,
+    });
+  };
+
+  const cyclePlaybackSpeed = () => {
+    const idx = PLAYBACK_SPEEDS.indexOf(settings.playbackSpeed);
+    const nextSpeed =
+      PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length] ?? 1;
+    handleSettingsUpdate({
+      ...settings,
+      playbackSpeed: nextSpeed,
     });
   };
 
@@ -370,14 +484,25 @@ export const GameplayScreen = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
-            className="w-10 h-10 rounded-full bg-purple-900/80 border border-purple-400/30 flex items-center justify-center cursor-pointer hover:bg-purple-800 shrink-0"
-          >
-            <IconVolume muted={!settings.soundEnabled} className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={cyclePlaybackSpeed}
+              aria-label="Change playback speed"
+              title="Playback speed (preserves progress)"
+              className="h-10 px-2.5 rounded-full bg-purple-900/80 border border-purple-400/30 text-xs font-black text-amber-300 cursor-pointer hover:bg-purple-800"
+            >
+              {settings.playbackSpeed}x
+            </button>
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
+              className="w-10 h-10 rounded-full bg-purple-900/80 border border-purple-400/30 flex items-center justify-center cursor-pointer hover:bg-purple-800"
+            >
+              <IconVolume muted={!settings.soundEnabled} className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Visual Rhythm Beat Bar */}
@@ -386,8 +511,7 @@ export const GameplayScreen = ({
             <div className="flex items-center gap-1.5">
               {(['Do', 'do', 'Do-do', 'COUNT!'] as const).map((word, idx) => {
                 const active =
-                  (engine.phase === 'PLAYING' || engine.phase === 'COUNTING') &&
-                  beatStep === idx;
+                  engine.phase === 'PLAYING' && beatStep === idx;
                 return (
                   <span
                     key={word}
@@ -405,9 +529,9 @@ export const GameplayScreen = ({
             <span className="text-purple-200">
               {engine.phase === 'READY'
                 ? 'Choose speed & press START'
-                : engine.phase === 'COUNTING'
-                  ? 'Get ready...'
-                  : `${engine.completedNumbers.length}/${engine.maxNumber}`}
+                : engine.dodoTaps < engine.dodoTapsRequired
+                  ? `Tap DODO ${engine.dodoTaps}/${engine.dodoTapsRequired}`
+                  : `Find #${engine.targetNumber}! (${engine.completedNumbers.length}/${engine.maxNumber})`}
             </span>
           </div>
           <div className="h-2 w-full rounded-full bg-purple-900 overflow-hidden">
@@ -429,10 +553,13 @@ export const GameplayScreen = ({
           phase={engine.phase}
           tempo={activeTempo}
           targetNumber={engine.targetNumber}
+          dodoTaps={engine.dodoTaps}
+          dodoTapsRequired={engine.dodoTapsRequired}
           completedSet={completedSet}
           failedTappedNumber={engine.failedTappedNumber}
           subBeatIndex={subBeatIndex}
           onStart={handleStart}
+          onDodoTap={handleDodoTap}
           onSelectTile={handleSelectTile}
         />
       </div>
@@ -449,7 +576,7 @@ export const GameplayScreen = ({
                   key={tempoId}
                   type="button"
                   onClick={() =>
-                    onUpdateSettings({ ...settings, tempo: tempoId })
+                    handleSettingsUpdate({ ...settings, tempo: tempoId })
                   }
                   className={`px-3.5 py-1.5 rounded-full text-xs font-black cursor-pointer transition-colors ${
                     active
@@ -471,6 +598,13 @@ export const GameplayScreen = ({
           <span className="w-9 h-9 rounded-full bg-amber-300 text-slate-950 font-black text-lg flex items-center justify-center shadow-[0_3px_0_#b45309]">
             {engine.targetNumber}
           </span>
+          <span className="hidden sm:inline text-[11px] font-bold text-purple-200 border-l border-purple-400/30 pl-2.5">
+            Key:{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-purple-950 text-amber-300 font-black">
+              Space
+            </kbd>{' '}
+            ×4 → Click #{engine.targetNumber}
+          </span>
         </div>
       </div>
 
@@ -480,7 +614,7 @@ export const GameplayScreen = ({
           isPauseMode={true}
           canChangeTempo={false}
           settings={settings}
-          onUpdateSettings={onUpdateSettings}
+          onUpdateSettings={handleSettingsUpdate}
           onClose={handleResume}
           onRestart={handleRestart}
           onQuit={onExitToMenu}

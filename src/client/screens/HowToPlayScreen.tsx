@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { dodoAudio } from '../audio/dodoAudio';
 import { IconBack } from '../components/DodoArt';
 
@@ -15,35 +15,79 @@ const DEMO_POSITIONS = [
 
 export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
   const [demoStarted, setDemoStarted] = useState(false);
+  const [demoDodoTaps, setDemoDodoTaps] = useState(0);
   const [demoNext, setDemoNext] = useState(1);
   const [demoStatus, setDemoStatus] = useState<string>(
-    'Tap START to test the 1–4 mini board!'
+    'Press START, tap DODO 4 times, then tap 1!'
   );
 
-  const handleDemoStart = () => {
+  const handleCenterPress = useCallback(() => {
     dodoAudio.unlockFromUserGesture();
-    dodoAudio.previewBeatOnce('slow');
-    setDemoStarted(true);
-    setDemoNext(1);
-    setDemoStatus('Dodo Dodo... Find 1!');
-  };
+    if (!demoStarted) {
+      dodoAudio.previewBeatOnce('slow');
+      setDemoStarted(true);
+      setDemoDodoTaps(0);
+      setDemoNext(1);
+      setDemoStatus('Now tap DODO 4 times! (0/4)');
+      return;
+    }
+
+    if (demoDodoTaps < 4) {
+      const nextTaps = demoDodoTaps + 1;
+      setDemoDodoTaps(nextTaps);
+      dodoAudio.playDodoTap(nextTaps);
+      if (nextTaps === 4) {
+        setDemoStatus(`Great! Now click number ${demoNext}!`);
+      } else {
+        setDemoStatus(`Keep going! Tap DODO (${nextTaps}/4)`);
+      }
+    }
+  }, [demoStarted, demoDodoTaps, demoNext]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.code === 'Space' ||
+        event.key === ' ' ||
+        event.key === 'd' ||
+        event.key === 'D'
+      ) {
+        event.preventDefault();
+        if (event.repeat) return;
+        handleCenterPress();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleCenterPress]);
 
   const handleDemoTap = (value: number) => {
     if (!demoStarted) return;
+    if (demoDodoTaps < 4) {
+      dodoAudio.playWrongTap();
+      setDemoStarted(false);
+      setDemoDodoTaps(0);
+      setDemoNext(1);
+      setDemoStatus('Oops! Tap DODO 4 times before picking a number!');
+      return;
+    }
     if (value === demoNext) {
       dodoAudio.playCorrectTap(value);
       if (value === 4) {
         dodoAudio.playVictory();
         setDemoStarted(false);
+        setDemoDodoTaps(0);
         setDemoNext(1);
         setDemoStatus('Awesome! You cleared the mini demo!');
       } else {
         setDemoNext(value + 1);
-        setDemoStatus(`Nice! Now find ${value + 1}...`);
+        setDemoDodoTaps(0);
+        setDemoStatus(`Nice! Tap DODO 4 times for #${value + 1} (0/4)`);
       }
     } else {
       dodoAudio.playWrongTap();
       setDemoStarted(false);
+      setDemoDodoTaps(0);
       setDemoNext(1);
       setDemoStatus('Oops! Wrong number restarts from 1.');
     }
@@ -71,7 +115,7 @@ export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
               1
             </span>
             <div className="text-sm font-bold text-purple-100">
-              Press <span className="text-emerald-300 font-black">START</span> in the center to begin the Dodo rhythm.
+              Press <span className="text-emerald-300 font-black">START</span> — it changes to <span className="text-amber-300 font-black">DODO</span> and the rhythm begins.
             </div>
           </div>
 
@@ -80,7 +124,7 @@ export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
               2
             </span>
             <div className="text-sm font-bold text-purple-100">
-              Tap numbers in order (<span className="text-amber-300 font-black">1, 2, 3...</span>) before the next beat arrives.
+              Tap the <span className="text-amber-300 font-black">DODO</span> button (or press <span className="text-amber-300 font-black">Space</span> / <span className="text-amber-300 font-black">D</span> on a keyboard) <span className="text-amber-300 font-black">4 times</span>, then click the next number!
             </div>
           </div>
 
@@ -89,7 +133,7 @@ export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
               3
             </span>
             <div className="text-sm font-bold text-purple-100">
-              Pick your Dodo speed before starting: <span className="text-sky-300 font-black">Slow</span>, <span className="text-sky-300 font-black">Normal</span>, or <span className="text-sky-300 font-black">Fast</span>.
+              Repeat 4 DODO taps before every number (<span className="text-sky-300 font-black">1, 2, 3...</span>) until the board is cleared.
             </div>
           </div>
 
@@ -98,7 +142,7 @@ export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
               4
             </span>
             <div className="text-sm font-bold text-purple-100">
-              One wrong tap or missed beat ends the run — you restart from <span className="text-rose-300 font-black">1</span>!
+              Wrong number, tapping early, or missing the beat restarts from <span className="text-rose-300 font-black">1</span>!
             </div>
           </div>
         </div>
@@ -108,7 +152,7 @@ export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
           <div className="text-center text-xs font-extrabold text-amber-200 mb-2.5">
             {demoStatus}
           </div>
-          <div className="grid grid-cols-3 grid-rows-3 gap-2 max-w-[210px] mx-auto">
+          <div className="grid grid-cols-3 grid-rows-3 gap-2 max-w-[220px] mx-auto">
             {DEMO_POSITIONS.map((item) => {
               const done = demoStarted && item.value < demoNext;
               return (
@@ -134,10 +178,24 @@ export const HowToPlayScreen = ({ onDone }: HowToPlayScreenProps) => {
 
             <button
               type="button"
-              onClick={handleDemoStart}
-              className="col-start-2 row-start-2 h-12 rounded-full dodo-btn-green border-2 border-white text-xs font-black text-white cursor-pointer"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                handleCenterPress();
+              }}
+              className={`col-start-2 row-start-2 h-12 rounded-full border-2 border-white text-[11px] font-black cursor-pointer flex flex-col items-center justify-center leading-tight ${
+                !demoStarted
+                  ? 'dodo-btn-green text-white'
+                  : demoDodoTaps >= 4
+                    ? 'dodo-btn-gold text-slate-950'
+                    : 'dodo-btn-orange text-white'
+              }`}
             >
-              {demoStarted ? `FIND ${demoNext}` : 'START'}
+              <span>{demoStarted ? 'DODO' : 'START'}</span>
+              {demoStarted ? (
+                <span className="text-[9px]">
+                  {demoDodoTaps >= 4 ? `TAP #${demoNext}` : `${demoDodoTaps}/4`}
+                </span>
+              ) : null}
             </button>
           </div>
         </div>

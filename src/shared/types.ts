@@ -1,5 +1,7 @@
 export type TempoId = 'slow' | 'normal' | 'fast';
 
+export type PlaybackSpeed = 0.75 | 1 | 1.25 | 1.5 | 2;
+
 export type TempoConfig = {
   id: TempoId;
   label: string;
@@ -26,7 +28,10 @@ export type GamePhase =
   | 'FAILED'
   | 'COMPLETED';
 
-export type FailureReason = 'wrong_number' | 'missed_beat';
+export type FailureReason =
+  | 'wrong_number'
+  | 'missed_beat'
+  | 'early_number_tap';
 
 export type TileColor =
   | 'gold'
@@ -76,8 +81,10 @@ export type PassAndPlayPlayerResult = {
 export type GameSettings = {
   soundEnabled: boolean;
   dodoBeatEnabled: boolean;
+  spokenNumbersEnabled: boolean;
   volume: number;
   tempo: TempoId;
+  playbackSpeed: PlaybackSpeed;
   reducedMotion: boolean;
   customAudioName: string | null;
 };

@@ -1,12 +1,25 @@
-import { getLevelDefinition, getTempoConfig } from './levels.ts';
-import type { FailureReason, GamePhase, TempoId } from './types.ts';
+import {
+  getEffectiveBeatWindowMs,
+  getLevelDefinition,
+} from './levels.ts';
+import type {
+  FailureReason,
+  GamePhase,
+  PlaybackSpeed,
+  TempoId,
+} from './types.ts';
+
+export const DODO_TAPS_PER_NUMBER = 4;
 
 export type GameEngineState = {
   phase: GamePhase;
   level: number;
   maxNumber: number;
   tempo: TempoId;
+  playbackSpeed: PlaybackSpeed;
   targetNumber: number;
+  dodoTaps: number;
+  dodoTapsRequired: number;
   completedNumbers: readonly number[];
   correctTaps: number;
   wrongTaps: number;
@@ -22,7 +35,8 @@ export type GameEngineState = {
 
 export const createInitialGameState = (
   level: number,
-  tempo: TempoId
+  tempo: TempoId,
+  playbackSpeed: PlaybackSpeed = 1
 ): GameEngineState => {
   const def = getLevelDefinition(level);
   return {
@@ -30,7 +44,10 @@ export const createInitialGameState = (
     level: def.level,
     maxNumber: def.maxNumber,
     tempo,
+    playbackSpeed,
     targetNumber: 1,
+    dodoTaps: 0,
+    dodoTapsRequired: DODO_TAPS_PER_NUMBER,
     completedNumbers: [],
     correctTaps: 0,
     wrongTaps: 0,
@@ -56,35 +73,73 @@ export const setTempoBeforeStart = (
   };
 };
 
-export const startCountIn = (
+export const setPlaybackSpeed = (
+  state: GameEngineState,
+  playbackSpeed: PlaybackSpeed
+): GameEngineState => {
+  // Changing speed preserves current targetNumber, completedNumbers, and progress.
+  return {
+    ...state,
+    playbackSpeed,
+  };
+};
+
+export const startGame = (
   state: GameEngineState,
   nowMs: number
 ): GameEngineState => {
   if (state.phase !== 'READY') return state;
-  const tempoCfg = getTempoConfig(state.tempo);
-  return {
-    ...state,
-    phase: 'COUNTING',
-    phaseChangedAtMs: nowMs,
-    beatDeadlineMs: nowMs + tempoCfg.countInMs,
-  };
-};
-
-export const enterPlayingPhase = (
-  state: GameEngineState,
-  nowMs: number
-): GameEngineState => {
-  if (state.phase !== 'COUNTING') return state;
-  const tempoCfg = getTempoConfig(state.tempo);
+  const windowMs = getEffectiveBeatWindowMs(state.tempo, state.playbackSpeed);
   return {
     ...state,
     phase: 'PLAYING',
+    dodoTaps: 0,
     startedAtMs: nowMs,
     pausedAtMs: null,
     totalPausedMs: 0,
     phaseChangedAtMs: nowMs,
-    beatDeadlineMs: nowMs + tempoCfg.beatWindowMs,
+    beatDeadlineMs: nowMs + windowMs,
     elapsedMs: 0,
+  };
+};
+
+export const tapDodoButton = (
+  state: GameEngineState,
+  nowMs: number
+): GameEngineState => {
+  if (state.phase !== 'PLAYING' || state.startedAtMs === null) {
+    return state;
+  }
+
+  const elapsedMs = Math.max(0, nowMs - state.startedAtMs - state.totalPausedMs);
+
+  if (state.beatDeadlineMs !== null && nowMs >= state.beatDeadlineMs) {
+    return {
+      ...state,
+      phase: 'FAILED',
+      elapsedMs,
+      failureReason: 'missed_beat',
+      failedTappedNumber: null,
+      beatDeadlineMs: null,
+    };
+  }
+
+  if (state.dodoTaps >= state.dodoTapsRequired) {
+    return {
+      ...state,
+      elapsedMs,
+    };
+  }
+
+  const windowMs = getEffectiveBeatWindowMs(state.tempo, state.playbackSpeed);
+  const nextDodoTaps = state.dodoTaps + 1;
+
+  return {
+    ...state,
+    dodoTaps: nextDodoTaps,
+    elapsedMs,
+    phaseChangedAtMs: nowMs,
+    beatDeadlineMs: nowMs + windowMs,
   };
 };
 
@@ -92,13 +147,6 @@ export const tickGameEngine = (
   state: GameEngineState,
   nowMs: number
 ): GameEngineState => {
-  if (state.phase === 'COUNTING') {
-    if (state.beatDeadlineMs !== null && nowMs >= state.beatDeadlineMs) {
-      return enterPlayingPhase(state, nowMs);
-    }
-    return state;
-  }
-
   if (state.phase !== 'PLAYING' || state.startedAtMs === null) {
     return state;
   }
@@ -149,6 +197,19 @@ export const selectTile = (
     return state;
   }
 
+  // Must tap the central DODO button 4 times before selecting the number
+  if (state.dodoTaps < state.dodoTapsRequired) {
+    return {
+      ...state,
+      phase: 'FAILED',
+      wrongTaps: state.wrongTaps + 1,
+      elapsedMs,
+      failureReason: 'early_number_tap',
+      failedTappedNumber: tappedNumber,
+      beatDeadlineMs: null,
+    };
+  }
+
   if (tappedNumber !== state.targetNumber) {
     return {
       ...state,
@@ -175,15 +236,16 @@ export const selectTile = (
     };
   }
 
-  const tempoCfg = getTempoConfig(state.tempo);
+  const windowMs = getEffectiveBeatWindowMs(state.tempo, state.playbackSpeed);
   return {
     ...state,
     targetNumber: state.targetNumber + 1,
+    dodoTaps: 0,
     completedNumbers: nextCompleted,
     correctTaps: nextCorrectTaps,
     elapsedMs,
     phaseChangedAtMs: nowMs,
-    beatDeadlineMs: nowMs + tempoCfg.beatWindowMs,
+    beatDeadlineMs: nowMs + windowMs,
   };
 };
 
@@ -206,31 +268,34 @@ export const pauseGame = (
 export const resumeGame = (
   state: GameEngineState,
   nowMs: number,
-  updatedTempo?: TempoId
+  updatedTempo?: TempoId,
+  updatedSpeed?: PlaybackSpeed
 ): GameEngineState => {
   if (state.phase !== 'PAUSED' || state.pausedAtMs === null) {
     return state;
   }
   const pauseDuration = Math.max(0, nowMs - state.pausedAtMs);
   const nextTempo = updatedTempo ?? state.tempo;
-  const tempoCfg = getTempoConfig(nextTempo);
+  const nextSpeed = updatedSpeed ?? state.playbackSpeed;
+  const windowMs = getEffectiveBeatWindowMs(nextTempo, nextSpeed);
   const remainingBeatMs =
     state.beatDeadlineMs !== null
       ? Math.max(400, state.beatDeadlineMs - state.pausedAtMs)
-      : tempoCfg.beatWindowMs;
+      : windowMs;
 
   return {
     ...state,
     phase: 'PLAYING',
     tempo: nextTempo,
+    playbackSpeed: nextSpeed,
     pausedAtMs: null,
     totalPausedMs: state.totalPausedMs + pauseDuration,
-    beatDeadlineMs: nowMs + Math.min(tempoCfg.beatWindowMs, remainingBeatMs),
+    beatDeadlineMs: nowMs + Math.min(windowMs, remainingBeatMs),
   };
 };
 
 export const restartGameFromOne = (
   state: GameEngineState
 ): GameEngineState => {
-  return createInitialGameState(state.level, state.tempo);
+  return createInitialGameState(state.level, state.tempo, state.playbackSpeed);
 };

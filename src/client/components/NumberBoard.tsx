@@ -1,5 +1,5 @@
-import type { BoardLayout, GamePhase, TempoId, TileColor } from '../../shared/types';
 import { getTempoConfig } from '../../shared/levels';
+import type { BoardLayout, GamePhase, TempoId, TileColor } from '../../shared/types';
 
 const TILE_COLOR_CLASSES: Record<TileColor, string> = {
   gold: 'bg-gradient-to-b from-amber-200 to-amber-400 text-slate-950 border-amber-600 shadow-[0_4px_0_#b45309]',
@@ -16,10 +16,13 @@ type NumberBoardProps = {
   phase: GamePhase;
   tempo: TempoId;
   targetNumber: number;
+  dodoTaps: number;
+  dodoTapsRequired: number;
   completedSet: ReadonlySet<number>;
   failedTappedNumber: number | null;
   subBeatIndex: number;
   onStart: () => void;
+  onDodoTap: () => void;
   onSelectTile: (value: number) => void;
 };
 
@@ -28,16 +31,20 @@ export const NumberBoard = ({
   phase,
   tempo,
   targetNumber,
+  dodoTaps,
+  dodoTapsRequired,
   completedSet,
   failedTappedNumber,
   subBeatIndex,
   onStart,
+  onDodoTap,
   onSelectTile,
 }: NumberBoardProps) => {
   const isDense = layout.cols >= 10;
   const isMedium = layout.cols >= 8 && layout.cols < 10;
   const tempoCfg = getTempoConfig(tempo);
   const beatStep = subBeatIndex % 4;
+  const readyForNumber = dodoTaps >= dodoTapsRequired;
 
   const textSizeClass = isDense
     ? 'text-xs sm:text-sm'
@@ -49,19 +56,6 @@ export const NumberBoard = ({
 
   const gapClass = isDense ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2';
 
-  const centerBeatLabel =
-    phase === 'READY'
-      ? 'START'
-      : phase === 'COUNTING'
-        ? 'DODO...'
-        : beatStep === 0
-          ? 'DO-'
-          : beatStep === 1
-            ? '-DO'
-            : beatStep === 2
-              ? 'DO-DO'
-              : 'COUNT!';
-
   return (
     <div className="w-full max-w-[520px] mx-auto px-1">
       <div
@@ -71,7 +65,7 @@ export const NumberBoard = ({
           gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
         }}
       >
-        {/* Central DODO / START Hub */}
+        {/* Central START -> DODO Button */}
         <div
           style={{
             gridColumn: `${layout.centerColStart + 1} / span ${layout.centerColSpan}`,
@@ -82,7 +76,10 @@ export const NumberBoard = ({
           {phase === 'READY' ? (
             <button
               type="button"
-              onClick={onStart}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onStart();
+              }}
               aria-label="Start Dodo Dodo rhythm"
               className="dodo-btn-green animate-dodo-pulse w-full h-full min-h-[72px] rounded-full border-4 border-emerald-100 flex flex-col items-center justify-center cursor-pointer transition-transform hover:scale-[1.03]"
             >
@@ -98,28 +95,55 @@ export const NumberBoard = ({
               </span>
             </button>
           ) : (
-            <div
-              className={`w-full h-full min-h-[72px] rounded-full border-4 flex flex-col items-center justify-center transition-transform duration-150 ${
-                phase === 'COUNTING'
-                  ? 'dodo-btn-orange border-amber-200 scale-105'
+            <button
+              type="button"
+              disabled={phase !== 'PLAYING'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onDodoTap();
+              }}
+              aria-label={`Dodo button (${dodoTaps} of ${dodoTapsRequired} taps)`}
+              className={`w-full h-full min-h-[72px] rounded-full border-4 flex flex-col items-center justify-center transition-transform duration-100 select-none ${
+                phase === 'PLAYING'
+                  ? 'cursor-pointer active:scale-95'
+                  : 'cursor-default'
+              } ${
+                readyForNumber
+                  ? 'dodo-btn-gold border-white text-slate-950 scale-[1.03]'
                   : beatStep === 3
-                    ? 'dodo-btn-gold border-white scale-105 text-slate-950'
-                    : 'dodo-btn-orange border-amber-200 text-white'
+                    ? 'dodo-btn-orange border-amber-200 text-white scale-[1.02]'
+                    : 'dodo-btn-orange border-amber-300 text-white'
               }`}
             >
               <span
                 className={`${
-                  isDense ? 'text-xs sm:text-base' : 'text-base sm:text-xl'
+                  isDense ? 'text-sm sm:text-lg' : 'text-lg sm:text-2xl'
                 } font-black tracking-wide leading-none`}
               >
-                {centerBeatLabel}
+                DODO
               </span>
-              {phase === 'PLAYING' ? (
-                <span className="text-[10px] sm:text-xs font-extrabold opacity-90 mt-0.5">
-                  {completedSet.size}/{layout.maxNumber}
-                </span>
-              ) : null}
-            </div>
+
+              <div className="flex items-center gap-1 mt-1">
+                {Array.from({ length: dodoTapsRequired }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
+                      idx < dodoTaps
+                        ? readyForNumber
+                          ? 'bg-emerald-600 border-slate-950'
+                          : 'bg-amber-300 border-white'
+                        : 'bg-black/25 border-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <span className="text-[10px] sm:text-xs font-black uppercase mt-0.5 leading-none">
+                {readyForNumber
+                  ? `Tap #${targetNumber}!`
+                  : `${dodoTaps}/${dodoTapsRequired}`}
+              </span>
+            </button>
           )}
         </div>
 
@@ -158,7 +182,10 @@ export const NumberBoard = ({
               <button
                 type="button"
                 disabled={phase !== 'PLAYING' || isCompleted}
-                onClick={() => onSelectTile(tile.value)}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onSelectTile(tile.value);
+                }}
                 aria-label={`Number ${tile.value}`}
                 className={`w-full h-full rounded-full border-2 font-black flex items-center justify-center transition-all duration-100 select-none ${textSizeClass} ${stateClass} ${
                   phase === 'PLAYING' && !isCompleted
