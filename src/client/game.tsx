@@ -1,78 +1,233 @@
 import './index.css';
 
-import { StrictMode } from 'react';
+import { showToast } from '@devvit/web/client';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { navigateTo } from '@devvit/web/client';
-import { useCounter } from './hooks/useCounter';
+import type { GameEngineState } from '../shared/engine';
+import { DEFAULT_SETTINGS } from '../shared/levels';
+import { formatDurationMs } from '../shared/scoring';
+import type { GameMode, GameSettings } from '../shared/types';
+import { dodoAudio } from './audio/dodoAudio';
+import { useDevvitGameData } from './hooks/useDevvitGameData';
+import { GameplayScreen } from './screens/GameplayScreen';
+import { HowToPlayScreen } from './screens/HowToPlayScreen';
+import { LeaderboardScreen } from './screens/LeaderboardScreen';
+import { LevelSelectScreen } from './screens/LevelSelectScreen';
+import { MainMenuScreen } from './screens/MainMenuScreen';
+import { SettingsModal } from './screens/SettingsModal';
+import { StatsScreen } from './screens/StatsScreen';
+import { WelcomeScreen } from './screens/WelcomeScreen';
+
+type ActiveScreen =
+  | 'welcome'
+  | 'menu'
+  | 'levels'
+  | 'pass_levels'
+  | 'play'
+  | 'leaderboard'
+  | 'stats'
+  | 'how_to_play';
 
 export const App = () => {
-  const { count, username, loading, increment, decrement } = useCounter();
+  const {
+    subredditName,
+    daily,
+    stats,
+    todayResult,
+    leaderboard,
+    totalPlayersToday,
+    submitDaily,
+    recordPractice,
+  } = useDevvitGameData();
+
+  const [screen, setScreen] = useState<ActiveScreen>('menu');
+  const [returnScreen, setReturnScreen] = useState<ActiveScreen>('menu');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+  const [activeMode, setActiveMode] = useState<GameMode>('daily');
+  const [activeLevel, setActiveLevel] = useState<number>(daily.level);
+
+  useEffect(() => {
+    dodoAudio.updateSettings(settings);
+  }, [settings]);
+
+  const startDaily = () => {
+    setActiveMode('daily');
+    setActiveLevel(daily.level);
+    setScreen('play');
+  };
+
+  const startPracticeLevel = (level: number) => {
+    setActiveMode('practice');
+    setActiveLevel(level);
+    setScreen('play');
+  };
+
+  const startPassAndPlayLevel = (level: number) => {
+    setActiveMode('pass_and_play');
+    setActiveLevel(level);
+    setScreen('play');
+  };
+
+  const openHowToPlay = (from: ActiveScreen) => {
+    setReturnScreen(from);
+    setSettingsOpen(false);
+    setScreen('how_to_play');
+  };
+
+  const handleSubmitDailyEngine = async (engine: GameEngineState) => {
+    const res = await submitDaily({
+      dateUtc: daily.dateUtc,
+      level: daily.level,
+      completed: engine.phase === 'COMPLETED',
+      progress: engine.completedNumbers.length,
+      maxNumber: engine.maxNumber,
+      elapsedMs: Math.round(engine.elapsedMs),
+      correctTaps: engine.correctTaps,
+      wrongTaps: engine.wrongTaps,
+      tempo: engine.tempo,
+    });
+    if (!res) return null;
+    return { isNewBest: res.isNewBest };
+  };
+
+  const handleRecordPracticeEngine = async (engine: GameEngineState) => {
+    await recordPractice({
+      level: engine.level,
+      completed: engine.phase === 'COMPLETED',
+      elapsedMs: Math.round(engine.elapsedMs),
+      correctTaps: engine.correctTaps,
+      wrongTaps: engine.wrongTaps,
+    });
+  };
+
+  const handleShareDailyResult = async () => {
+    const resultText = todayResult
+      ? `🐦 DODO DODO • ${daily.dateUtc} (Level ${daily.level}, 1–${daily.maxNumber})\n🏆 Rank #${todayResult.rank}/${totalPlayersToday} | ⏱️ ${formatDurationMs(todayResult.elapsedMs)} | 🎯 ${todayResult.accuracy}%\nPlay in r/${subredditName}!`
+      : `🐦 DODO DODO • Daily Challenge (${daily.dateUtc})\nLevel ${daily.level} (1–${daily.maxNumber}) — Can you keep the rhythm in r/${subredditName}?`;
+
+    try {
+      await navigator.clipboard.writeText(resultText);
+      showToast('Result copied! Paste it in the post comments.');
+    } catch {
+      showToast(
+        todayResult
+          ? `Rank #${todayResult.rank} • ${formatDurationMs(todayResult.elapsedMs)}`
+          : `Daily Level ${daily.level} (1–${daily.maxNumber})`
+      );
+    }
+  };
+
+  const rootClass = settings.reducedMotion ? 'reduced-motion' : '';
+
   return (
-    <div className="flex relative flex-col justify-center items-center min-h-screen gap-4 bg-white dark:bg-gray-900">
-      <img
-        className="object-contain w-1/2 max-w-[250px] mx-auto"
-        src="/snoo.png"
-        alt="Snoo"
-      />
-      <div className="flex flex-col items-center gap-2">
-        <h1 className="text-2xl font-bold text-center text-gray-900 dark:text-gray-100">
-          {username ? `Hey ${username} 👋` : ''}
-        </h1>
-        <p className="text-base text-center text-gray-600 dark:text-gray-300">
-          Edit{' '}
-          <span className="bg-[#e5ebee] dark:bg-gray-700 px-1 py-0.5 rounded">
-            src/client/game.tsx
-          </span>{' '}
-          to get started.
-        </p>
-      </div>
-      <div className="flex items-center justify-center mt-5">
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={decrement}
-          disabled={loading}
-        >
-          -
-        </button>
-        <span className="text-[1.8em] font-medium mx-5 min-w-[50px] text-center leading-none text-gray-900 dark:text-white">
-          {loading ? '...' : count}
-        </span>
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={increment}
-          disabled={loading}
-        >
-          +
-        </button>
-      </div>
-      <footer className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-3 text-[0.8em] text-gray-600 dark:text-gray-400">
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://developers.reddit.com/docs')}
-        >
-          Docs
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://www.reddit.com/r/Devvit')}
-        >
-          r/Devvit
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://discord.com/invite/R7yu2wh9Qz')}
-        >
-          Discord
-        </button>
-      </footer>
+    <div className={rootClass}>
+      {screen === 'welcome' ? (
+        <WelcomeScreen
+          onPlay={() => setScreen('menu')}
+          onHowToPlay={() => openHowToPlay('welcome')}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      ) : null}
+
+      {screen === 'menu' ? (
+        <MainMenuScreen
+          stats={stats}
+          daily={daily}
+          todayResult={todayResult}
+          totalPlayersToday={totalPlayersToday}
+          onStartDaily={startDaily}
+          onStartPractice={() => startPracticeLevel(stats.unlockedLevel)}
+          onStartPassAndPlay={() => setScreen('pass_levels')}
+          onOpenLevels={() => setScreen('levels')}
+          onOpenLeaderboard={() => setScreen('leaderboard')}
+          onOpenStats={() => setScreen('stats')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenHowToPlay={() => openHowToPlay('menu')}
+        />
+      ) : null}
+
+      {screen === 'levels' ? (
+        <LevelSelectScreen
+          stats={stats}
+          modeLabel="Choose Level"
+          onSelectLevel={startPracticeLevel}
+          onBack={() => setScreen('menu')}
+        />
+      ) : null}
+
+      {screen === 'pass_levels' ? (
+        <LevelSelectScreen
+          stats={stats}
+          modeLabel="Pass & Play Level"
+          allowAllLevels={true}
+          onSelectLevel={startPassAndPlayLevel}
+          onBack={() => setScreen('menu')}
+        />
+      ) : null}
+
+      {screen === 'play' ? (
+        <GameplayScreen
+          key={`${activeMode}-${activeLevel}`}
+          mode={activeMode}
+          level={activeLevel}
+          daily={daily}
+          dailyAlreadyCompleted={todayResult?.completed === true}
+          stats={stats}
+          subredditName={subredditName}
+          settings={settings}
+          onUpdateSettings={setSettings}
+          onSubmitDaily={handleSubmitDailyEngine}
+          onRecordPractice={handleRecordPracticeEngine}
+          onSelectLevel={startPracticeLevel}
+          onOpenLeaderboard={() => setScreen('leaderboard')}
+          onOpenHowToPlay={() => openHowToPlay('play')}
+          onExitToMenu={() => setScreen('menu')}
+        />
+      ) : null}
+
+      {screen === 'leaderboard' ? (
+        <LeaderboardScreen
+          daily={daily}
+          stats={stats}
+          todayResult={todayResult}
+          leaderboard={leaderboard}
+          totalPlayersToday={totalPlayersToday}
+          onPlayDaily={startDaily}
+          onShareResult={() => {
+            void handleShareDailyResult();
+          }}
+          onBack={() => setScreen('menu')}
+        />
+      ) : null}
+
+      {screen === 'stats' ? (
+        <StatsScreen stats={stats} onBack={() => setScreen('menu')} />
+      ) : null}
+
+      {screen === 'how_to_play' ? (
+        <HowToPlayScreen onDone={() => setScreen(returnScreen)} />
+      ) : null}
+
+      {settingsOpen ? (
+        <SettingsModal
+          isPauseMode={false}
+          canChangeTempo={true}
+          settings={settings}
+          onUpdateSettings={setSettings}
+          onClose={() => setSettingsOpen(false)}
+          onOpenHowToPlay={() => openHowToPlay(screen)}
+        />
+      ) : null}
     </div>
   );
 };
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <StrictMode>
+      <App />
+    </StrictMode>
+  );
+}

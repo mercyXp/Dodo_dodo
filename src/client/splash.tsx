@@ -1,66 +1,62 @@
 import './index.css';
 
-import { navigateTo } from '@devvit/web/client';
 import { context, requestExpandedMode } from '@devvit/web/client';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { getDailyChallengeConfig } from '../shared/daily';
+import { DodoLogo, StopwatchPlayArt } from './components/DodoArt';
 
 export const Splash = () => {
+  const daily = getDailyChallengeConfig();
+  const username = context.username;
+
   return (
-    <div className="flex relative flex-col justify-center items-center min-h-screen gap-4 bg-white dark:bg-gray-900">
-      <img
-        className="object-contain w-1/2 max-w-[250px] mx-auto"
-        src="/snoo.png"
-        alt="Snoo"
-      />
-      <div className="flex flex-col items-center gap-2">
-        <h1 className="text-2xl font-bold text-center text-gray-900 dark:text-white">
-          Hey {context.username ?? 'user'} 👋
-        </h1>
-        <p className="text-base text-center text-gray-600 dark:text-gray-300">
-          Edit{' '}
-          <span className="bg-[#e5ebee] dark:bg-gray-700 px-1 py-0.5 rounded">
-            src/client/splash.tsx
-          </span>{' '}
-          to get started.
+    <div className="dodo-bg flex flex-col justify-between items-center min-h-screen w-full px-5 py-5 text-white overflow-hidden">
+      <div className="flex items-center justify-between w-full max-w-md text-xs font-bold text-purple-200">
+        <span className="px-3 py-1 rounded-full bg-purple-900/70 border border-purple-400/30">
+          {daily.dateUtc} UTC
+        </span>
+        <span className="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200">
+          Daily: 1–{daily.maxNumber}
+        </span>
+      </div>
+
+      <div className="flex flex-col items-center gap-3 my-2">
+        <DodoLogo />
+        <div className="animate-dodo-float my-1">
+          <StopwatchPlayArt size={78} />
+        </div>
+        <p className="text-sm sm:text-base font-bold text-center text-purple-100 max-w-xs leading-snug">
+          Find the number. Keep the rhythm. Don&apos;t lose your place.
+        </p>
+        {username ? (
+          <p className="text-xs font-semibold text-purple-300">
+            Ready to count, <span className="text-amber-300">u/{username}</span>?
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col items-center gap-2 w-full max-w-xs">
+        <button
+          type="button"
+          onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
+          className="dodo-btn-gold w-full py-3.5 rounded-full text-slate-950 font-black text-xl tracking-wide cursor-pointer transition-transform hover:brightness-105"
+        >
+          Play Daily Challenge
+        </button>
+        <p className="text-[11px] text-purple-300/90 font-semibold text-center">
+          19 Levels • Solo Practice • Pass &amp; Play • Daily Leaderboard
         </p>
       </div>
-      <div className="flex items-center justify-center mt-5">
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-auto h-10 rounded-full cursor-pointer transition-colors px-4 hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
-        >
-          Tap to Start
-        </button>
-      </div>
-      <footer className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-3 text-[0.8em] text-gray-600 dark:text-gray-400">
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://developers.reddit.com/docs')}
-        >
-          Docs
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://www.reddit.com/r/Devvit')}
-        >
-          r/Devvit
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://discord.com/invite/R7yu2wh9Qz')}
-        >
-          Discord
-        </button>
-      </footer>
     </div>
   );
 };
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Splash />
-  </StrictMode>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <StrictMode>
+      <Splash />
+    </StrictMode>
+  );
+}

@@ -1,18 +1,23 @@
-export type InitResponse = {
-  type: 'init';
-  postId: string;
-  count: number;
-  username: string;
+import type {
+  BootstrapPayload,
+  DailyScoreSubmission,
+  PracticeResultPayload,
+  SubmitDailyResponse,
+} from './types.ts';
+
+export type ApiErrorResponse = {
+  status: 'error';
+  message: string;
 };
 
-export type IncrementResponse = {
-  type: 'increment';
-  postId: string;
-  count: number;
-};
+export type BootstrapResponse = BootstrapPayload;
 
-export type DecrementResponse = {
-  type: 'decrement';
-  postId: string;
-  count: number;
+export type SubmitDailyRequest = DailyScoreSubmission;
+
+export type SubmitDailyApiResponse = SubmitDailyResponse;
+
+export type RecordPracticeRequest = PracticeResultPayload;
+
+export type RecordPracticeResponse = {
+  ok: true;
 };

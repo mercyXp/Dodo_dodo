@@ -5,38 +5,29 @@ import { createPost } from '../core/post';
 
 export const menu = new Hono();
 
-menu.post('/post-create', async (c) => {
+menu.post('/post-create', async () => {
   try {
     const post = await createPost();
 
-    return c.json<UiResponse>(
-      {
+    return new Response(
+      JSON.stringify({
         navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${post.id}`,
-      },
-      200
+      } satisfies UiResponse),
+      {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }
     );
   } catch (error) {
     console.error(`Error creating post: ${error}`);
-    return c.json<UiResponse>(
+    return new Response(
+      JSON.stringify({
+        showToast: 'Failed to create Dodo Dodo post',
+      } satisfies UiResponse),
       {
-        showToast: 'Failed to create post',
-      },
-      400
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      }
     );
   }
-});
-
-menu.post('/example-form', async (c) => {
-  return c.json<UiResponse>(
-    {
-      showForm: {
-        name: 'exampleForm',
-        form: {
-          title: 'Example form',
-          fields: [{ name: 'message', label: 'Message', type: 'string' }],
-        },
-      },
-    },
-    200
-  );
 });

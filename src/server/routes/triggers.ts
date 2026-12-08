@@ -13,16 +13,16 @@ triggers.post('/on-app-install', async (c) => {
     return c.json<TriggerResponse>(
       {
         status: 'success',
-        message: `Post created in subreddit ${context.subredditName} with id ${post.id} (trigger: ${input.type})`,
+        message: `Dodo Dodo post created in r/${context.subredditName} with id ${post.id} (trigger: ${input.type})`,
       },
       200
     );
   } catch (error) {
-    console.error(`Error creating post: ${error}`);
+    console.error(`Error creating post on install: ${error}`);
     return c.json<TriggerResponse>(
       {
         status: 'error',
-        message: 'Failed to create post',
+        message: 'Failed to create Dodo Dodo post on install',
       },
       400
     );
